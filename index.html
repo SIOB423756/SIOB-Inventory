@@ -1146,7 +1146,7 @@ table td:nth-child(3) * {
     <script>
         // FIREBASE INITIALIZATION
         const firebaseConfig = {
-          apiKey: "AIzaSyCdiUC-dPxmJpjE-JCFkHji5WxyORnOWbg",
+          apiKey: "YOUR_FIREBASE_API_KEY",
           authDomain: "siob-inventory.firebaseapp.com",
           projectId: "siob-inventory",
           storageBucket: "siob-inventory.firebasestorage.app",
@@ -4993,49 +4993,8 @@ if (t.indexOf("រក្សាទុក") >= 0 || /save|submit|voucher/i.test(t)
 
 
 
-<script id="siob-history-force-sync">
-(function(){
-  var K="siob_so_voucher_proj_map";
-  function getMap(){try{return JSON.parse(localStorage.getItem(K)||"{}")||{};}catch(e){return{};}}
-  function resolveProj(text,mp){
-    var m=String(text||"").replace(/[\r\n]+/g,"").match(/VO-[A-Za-z0-9-]+/);
-    if(m&&mp[m[0]]){var v=mp[m[0]];return (v&&(v.name||v.projectName))||(typeof v==="string"?v:"");}
-    if(mp._last&&(mp._last.name||mp._last.projectName))return mp._last.name||mp._last.projectName;
-    return "";
-  }
-  function run(){
-    var mp=getMap();
-    var tables=document.querySelectorAll("table");
-    for(var t=0;t<tables.length;t++){
-      var tbl=tables[t],ths=tbl.querySelectorAll("thead th");
-      if(!ths.length)continue;
-      var hdr="";for(var i=0;i<ths.length;i++)hdr+=" "+(ths[i].textContent||"");
-      if(hdr.indexOf("VOUCHER")<0&&hdr.indexOf("\u179b\u17c1\u1781\u1794\u17d0\u178e\u17d2\u178e")<0)continue;
-      var projIdx=-1;
-      for(var i=0;i<ths.length;i++){
-        var h=(ths[i].textContent||"").toUpperCase();
-        if(h.indexOf("PROJECT")>=0||h.indexOf("\u1782\u1798\u17d2\u179a\u17c4\u1784")>=0){projIdx=i;break;}
-      }
-      if(projIdx<0)continue;
-      var rows=tbl.querySelectorAll("tbody tr");
-      for(var r=0;r<rows.length;r++){
-        var tr=rows[r];
-        if(tr.textContent.indexOf("Stock In")>=0)continue;
-        var cell=tr.cells[projIdx];
-        if(!cell||cell.querySelector("button,svg,a,input"))continue;
-        var cur=(cell.textContent||"").trim();
-        if(!cur||cur==="-"||cur==="\u2014"){
-          var proj=resolveProj(tr.textContent||"",mp);
-          if(proj)cell.textContent=proj;
-        }
-      }
-    }
-  }
-  setInterval(run,700);
-  try{new MutationObserver(run).observe(document.body,{childList:true,subtree:true});}catch(e){}
-})();
-</script>
 
-<script id="siob-report-proj-sync">(function(){var K="siob_so_voucher_proj_map";function getList(){var out=["Spring Love","\u1782\u1798\u17d2\u179a\u17c4\u1784\u1791\u17b8\u17e1 \u179c\u17b8\u17a1\u17b6"];try{var mp=JSON.parse(localStorage.getItem(K)||"{}")||{};if(mp._last&&(mp._last.name||mp._last.projectName)){var n=mp._last.name||mp._last.projectName;if(out.indexOf(n)<0)out.unshift(n)}Object.keys(mp).forEach(function(k){if(k==="_last")return;var v=mp[k],n=(v&&(v.name||v.projectName))||(typeof v==="string"?v:"");if(n&&out.indexOf(n)<0)out.push(n)})}catch(e){}return out}function tick(){var list=getList(),defP=list[0]||"Spring Love";var sels=document.querySelectorAll("select"),sel=null;for(var i=0;i<sels.length;i++){var t=sels[i].textContent||"";if(t.indexOf("Projects")>=0||t.indexOf("\u1782\u1798\u17d2\u179a\u17c4\u1784")>=0){sel=sels[i];break}}if(sel){var ex=[];for(var o=0;o<sel.options.length;o++)ex.push(sel.options[o].textContent.trim());for(var p=0;p<list.length;p++){if(ex.indexOf(list[p])<0){var opt=document.createElement("option");opt.value=list[p];opt.textContent=list[p];sel.appendChild(opt)}}if(!sel.dataset.siobBound){sel.dataset.siobBound="1";sel.addEventListener("change",function(){var v=sel.value;var tbl=document.querySelector("table");if(!tbl)return;var rows=tbl.querySelectorAll("tbody tr");for(var r=0;r<rows.length;r++){var tr=rows[r];if(!tr.cells||tr.cells.length<11)continue;var cur=(tr.cells[10].textContent||"").trim();var show=!v||v.indexOf("All")>=0||v.indexOf("\u1791\u17b6\u17c6\u1784\u17a2\u179f\u17cb")>=0||cur===v;tr.style.display=show?"":"none"}})}}var tbls=document.querySelectorAll("table");for(var t=0;t<tbls.length;t++){var ths=tbls[t].querySelectorAll("thead th");if(ths.length<11)continue;var h=(ths[10].textContent||"").toUpperCase();if(h.indexOf("PROJECT")<0&&h.indexOf("\u1782\u1798\u17d2\u179a\u17c4\u1784")<0)continue;var rows=tbls[t].querySelectorAll("tbody tr");for(var r=0;r<rows.length;r++){var tr=rows[r];if(!tr.cells||tr.cells.length<11)continue;var c=tr.cells[10];if(c.querySelector("button,svg,a,input"))continue;var cur=(c.textContent||"").trim();if(!cur||cur==="-"||cur==="\u2014")c.textContent=defP}}}setInterval(tick,500);try{new MutationObserver(tick).observe(document.body,{childList:true,subtree:true})}catch(e){}})();</script>
+
+
 </body>
 </html>
