@@ -707,6 +707,18 @@ table td:nth-child(3) * {
                         </div>
                     </div>
                 </section>
+  <section id="tab-projects" class="hidden space-y-6">
+    <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-semibold text-slate-800">Projects</h2>
+        <div class="flex items-center gap-2">
+          <input id="new-project-name" type="text" placeholder="New project name..." class="px-3 py-1.5 border rounded-lg text-sm">
+          <button type="button" onclick="addProjectDoc()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm">Add Project</button>
+        </div>
+      </div>
+      <div id="projects-list-container" class="text-sm text-slate-600">Loading projects...</div>
+    </div>
+  </section>
 
                 <!-- USERS -->
                 <section id="tab-users" class="hidden space-y-6">
@@ -985,6 +997,7 @@ table td:nth-child(3) * {
                 </div>
                 <div><label class="block text-base mb-1">បរិមាណ (Quantity)</label><input type="number" id="edit-trans-qty" min="1" required class="w-full px-3.5 py-2.5 border rounded-lg text-base"></div>
                 <div><label class="block text-base mb-1">កំណត់ចំណាំ (Note)</label><textarea id="edit-trans-note" rows="2" class="w-full px-3.5 py-2.5 border rounded-lg text-base"></textarea></div>
+              <div><label class="block text-base mb-1">Project</label><select id="edit-trans-project" class="w-full px-3.5 py-2.5 border rounded-lg text-base"><option value="">-- None --</option></select></div>
                 <div class="flex justify-end gap-3 pt-3">
                     <button type="button" onclick="closeModal('edit-transaction-modal')" class="px-5 py-2.5 border rounded-lg text-base">បោះបង់ (Cancel)</button>
                     <button type="submit" class="px-5 py-2.5 bg-emerald-600 text-white rounded-lg text-base font-medium">រក្សាទុកការកែប្រែ (Save Changes)</button>
@@ -1795,13 +1808,14 @@ table td:nth-child(3) * {
         }
 
         function switchTab(tabId) {
+      if (tabId === 'projects') { loadProjectsList(); }
             if(tabId === 'users' && !isAdminUser()) {
                 alert('អ្នកមិនមានសិទ្ធិចូលមើលផ្ទាំងគ្រប់គ្រងអ្នកប្រើប្រាស់ទេ (Admin Only)!');
                 tabId = 'dashboard';
             }
 
             toggleSidebar(false);
-            ['dashboard', 'inventory', 'customers', 'suppliers', 'stockin', 'stockout', 'transactions', 'reports', 'users'].forEach(t => {
+            ['dashboard', 'inventory', 'customers', 'suppliers', 'stockin', 'stockout', 'transactions', 'reports', 'users', 'projects'].forEach(t => {
                 let el = document.getElementById('tab-' + t);
                 let nav = document.getElementById('nav-' + t);
                 if(el) el.classList.add('hidden');
@@ -2871,6 +2885,8 @@ function addItemToStockOutCart() {
             document.getElementById('edit-trans-date').value = item.date || '';
             document.getElementById('edit-trans-qty').value = item.qty || 1;
             document.getElementById('edit-trans-note').value = item.note || '';
+  if (window.siobSyncProjectDropdowns) window.siobSyncProjectDropdowns(item.projectId || '');
+  syncProjectSelects(); if (document.getElementById('edit-trans-project')) document.getElementById('edit-trans-project').value = item.projectId || '';
 
             let partyContainer = document.getElementById('edit-trans-party-container');
             let partyLabel = document.getElementById('edit-trans-party-label');
@@ -2886,7 +2902,45 @@ function addItemToStockOutCart() {
             openModal('edit-transaction-modal');
         }
 
-        function saveEditTransaction(e) {
+        
+window.projectsCache = window.projectsCache || [];
+function syncProjectSelects() {
+const sel = document.getElementById('edit-trans-project');
+if (!sel) return;
+const cur = sel.value;
+sel.innerHTML = '<option value="">-- None --</option>' + (window.projectsCache || []).map(p =>
+'<option value="' + p.id + '">' + (p.name || p.id) + '</option>'
+).join('');
+if (cur) sel.value = cur;
+}
+async function loadProjectsList() {
+const box = document.getElementById('projects-list-container');
+if (typeof db === 'undefined') return;
+try {
+const snap = await db.collection('projects').orderBy('name').get();
+window.projectsCache = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+syncProjectSelects();
+if (!box) return;
+if (!window.projectsCache.length) {
+  box.innerHTML = '<div class="text-slate-500">No projects yet.</div>';
+  return;
+}
+box.innerHTML = '<ul class="divide-y">' + window.projectsCache.map(p =>
+  '<li class="py-2 flex items-center justify-between"><span class="font-medium text-slate-800">' + (p.name || p.id) + '</span><span class="text-xs text-slate-400">' + p.id + '</span></li>'
+).join('') + '</ul>';
+} catch (e) {
+if (box) box.innerHTML = '<div class="text-rose-600">Failed to load projects: ' + e.message + '</div>';
+}
+}
+async function addProjectDoc() {
+const inp = document.getElementById('new-project-name');
+const name = (inp && inp.value || '').trim();
+if (!name || typeof db === 'undefined') return;
+await db.collection('projects').add({ name: name, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+inp.value = '';
+await loadProjectsList();
+}
+function saveEditTransaction(e) {
             e.preventDefault();
             if(!isAdminUser()) {
                 alert('អ្នកមិនមានសិទ្ធិកែប្រែទិន្ន័យទេ (Admin Only)!');
@@ -3501,5 +3555,1487 @@ function addItemToStockOutCart() {
         syncCategoryOptions();
         checkAuth();
     </script>
+
+
+
+
+
+
+
+
+<script id="siob-noflicker">
+(function(){
+  window.projectsCache = window.projectsCache || [];
+  var timer = null;
+  function getList(col){
+    if (col === "stockIn") return (typeof stockIn !== "undefined" ? stockIn : (window.stockIn || []));
+    return (typeof stockOut !== "undefined" ? stockOut : (window.stockOut || []));
+  }
+  function syncSelects(list){
+    var f = document.getElementById("filter-trans-project");
+    var e = document.getElementById("edit-trans-project");
+    var opts = '<option value="">ទាំងអស់ (All Projects)</option>' + list.map(function(x){
+      var n = (x && (x.name || x.projectName || x.title)) || (x && x.id) || "";
+      return '<option value="' + x.id + '">' + n + '</option>';
+    }).join("");
+    if (f){ var fv = f.value; f.innerHTML = opts; if (fv) f.value = fv; }
+    if (e){
+      var ev = e.value;
+      e.innerHTML = '<option value="">-- None --</option>' + list.map(function(x){
+        var n = (x && (x.name || x.projectName || x.title)) || (x && x.id) || "";
+        return '<option value="' + x.id + '">' + n + '</option>';
+      }).join("");
+      e.value = ev || "";
+    }
+  }
+  window.siobSyncProjectDropdowns = function(selectedId){
+    syncSelects(window.projectsCache || []);
+    var e = document.getElementById("edit-trans-project");
+    if (e && selectedId !== undefined && selectedId !== null) e.value = selectedId || "";
+  };
+  function applyRowsNow(){
+    var sec = document.getElementById("tab-transactions");
+    if (!sec) return;
+    var tbl = sec.querySelector("table");
+    if (!tbl) return;
+    var hr = tbl.querySelector("thead tr");
+    if (hr && !hr.querySelector("#th-trans-project")){
+      var th = document.createElement("th");
+      th.id = "th-trans-project";
+      th.className = "p-4 text-left";
+      th.textContent = "គម្រោង (PROJECT)";
+      hr.insertBefore(th, hr.lastElementChild);
+    }
+    var f = document.getElementById("filter-trans-project");
+    var selP = f ? f.value : "";
+    var map = {};
+    (window.projectsCache || []).forEach(function(x){ map[x.id] = x.name || x.projectName || x.title || x.id; });
+    tbl.querySelectorAll("tbody tr").forEach(function(tr){
+      var cs = tr.children;
+      if (cs.length < 2) return;
+      var last = cs[cs.length - 1];
+      var btn = last.querySelector('[onclick*="openEditTransactionModal"]');
+      var txt = "-", it = null;
+      if (btn){
+        var m = btn.getAttribute("onclick").match(/openEditTransactionModal\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*\)/);
+        if (m){
+          var arr = getList(m[1]);
+          it = arr.find(function(z){ return z.id === m[2]; });
+          if (it) txt = it.projectName || (it.projectId && map[it.projectId]) || "-";
+        }
+      }
+      var td = tr.querySelector("td[data-siob-proj]");
+      if (!td){
+        td = document.createElement("td");
+        td.setAttribute("data-siob-proj", "1");
+        td.className = "p-4 text-sm text-slate-700";
+        tr.insertBefore(td, last);
+      }
+      if (td.textContent !== txt) td.textContent = txt;
+      var show = (!selP) || (it && it.projectId === selP);
+      var wantDisplay = show ? "" : "none";
+      if (tr.style.display !== wantDisplay) tr.style.display = wantDisplay;
+    });
+  }
+  function scheduleApply(){
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(applyRowsNow, 120);
+  }
+  async function loadCache(){
+    if (typeof db === "undefined" || !db || !db.collection){ setTimeout(loadCache, 400); return; }
+    try {
+      var snap = await db.collection("projects").get();
+      window.projectsCache = snap.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
+      syncSelects(window.projectsCache);
+      scheduleApply();
+    } catch(e){ setTimeout(loadCache, 800); }
+  }
+  document.addEventListener("DOMContentLoaded", function(){
+    var t = document.getElementById("filter-trans-type");
+    if (t && !document.getElementById("filter-trans-project")){
+      var s = document.createElement("select");
+      s.id = "filter-trans-project";
+      s.className = "px-3 py-1.5 border rounded-lg text-sm";
+      s.innerHTML = '<option value="">ទាំងអស់ (All Projects)</option>';
+      s.onchange = scheduleApply;
+      t.parentNode.insertBefore(s, t.nextSibling);
+    }
+    var f = document.getElementById("filter-trans-project");
+    if (f) f.onchange = scheduleApply;
+    var tbody = document.querySelector("#tab-transactions table tbody");
+    if (tbody && window.MutationObserver){
+      new MutationObserver(scheduleApply).observe(tbody, { childList: true, subtree: false });
+    }
+    setTimeout(loadCache, 300);
+  });
+})();
+</script>
+
+<script id="siob-save-persist">
+(function(){
+  function getList(col){
+    if (col === "stockIn") return (typeof stockIn !== "undefined" ? stockIn : (window.stockIn || []));
+    return (typeof stockOut !== "undefined" ? stockOut : (window.stockOut || []));
+  }
+  function saveSelectedProject(){
+    var idEl = document.getElementById("edit-trans-id");
+    var colEl = document.getElementById("edit-trans-col");
+    var pEl = document.getElementById("edit-trans-project");
+    if (!idEl || !colEl || !pEl || !idEl.value || !colEl.value) return;
+    var id = idEl.value, col = colEl.value, projId = pEl.value || "";
+    var list = window.projectsCache || [];
+    var pObj = list.find(function(x){ return String(x.id) === String(projId); });
+    var projName = pObj ? (pObj.name || pObj.projectName || pObj.title || "") : "";
+    var payload = { projectId: projId || null, projectName: projName };
+    if (typeof db !== "undefined" && db && db.collection){
+      db.collection(col).doc(id).set(payload, { merge: true }).then(function(){
+        var arr = getList(col);
+        var it = arr.find(function(z){ return String(z.id) === String(id); });
+        if (it){ it.projectId = payload.projectId; it.projectName = payload.projectName; }
+        var sec = document.getElementById("tab-transactions");
+        if (sec){
+          sec.querySelectorAll("tbody tr").forEach(function(tr){
+            var btn = tr.querySelector('[onclick*="' + id + '"]');
+            if (btn){
+              var td = tr.querySelector("td[data-siob-proj]");
+              if (td) td.textContent = projName || "-";
+            }
+          });
+        }
+      }).catch(function(err){ console.warn("siob-save-persist:", err); });
+    }
+  }
+  document.addEventListener("submit", function(ev){
+    var form = ev.target;
+    if (form && form.querySelector && form.querySelector("#edit-trans-project")){
+      saveSelectedProject();
+    }
+  }, true);
+  document.addEventListener("click", function(ev){
+    var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+    if (!btn) return;
+    var pEl = document.getElementById("edit-trans-project");
+    if (!pEl) return;
+    var modal = btn.closest(".fixed, [role='dialog']");
+    if (modal && modal.contains(pEl)){
+      var txt = (btn.textContent || "").toLowerCase();
+      if (btn.type === "submit" || txt.indexOf("save") >= 0 || txt.indexOf("រក្សា") >= 0 || txt.indexOf("កែប្រែ") >= 0){
+        setTimeout(saveSelectedProject, 80);
+      }
+    }
+  }, true);
+})();
+</script>
+
+<script id="siob-stockin-reports-proj">
+(function(){
+  function getProjList(){ return Array.isArray(window.projectsCache) ? window.projectsCache : []; }
+  function projLabel(x){ return (x && (x.name || x.projectName || x.title)) || (x && x.id) || ""; }
+  function fillSelect(sel, emptyLabel, keepVal){
+    if (!sel) return;
+    var cur = (keepVal !== undefined && keepVal !== null) ? keepVal : sel.value;
+    var list = getProjList();
+    var html = '<option value="">' + emptyLabel + '</option>';
+    for (var i = 0; i < list.length; i++){
+      var p = list[i];
+      html += '<option value="' + p.id + '">' + projLabel(p) + '</option>';
+    }
+    sel.innerHTML = html;
+    if (cur) sel.value = cur;
+  }
+
+  function ensureStockInProject(){
+    var sec = document.getElementById("tab-stock-in") || document.getElementById("tab-stockIn");
+    if (!sec) return;
+    var dateInp = sec.querySelector('input[type="date"]');
+    var wrap = dateInp ? dateInp.parentElement : null;
+    if (!wrap || !wrap.parentElement) return;
+    if (!document.getElementById("stockin-project")){
+      var box = document.createElement("div");
+      box.className = "min-w-[220px]";
+      box.innerHTML = '<label class="block text-sm font-medium text-slate-700 mb-1">គម្រោង (Project)</label><select id="stockin-project" class="w-full px-3 py-2 border rounded-lg text-sm bg-white"><option value="">— មិនកំណត់គម្រោង —</option></select>';
+      wrap.parentElement.insertBefore(box, wrap);
+    }
+    fillSelect(document.getElementById("stockin-project"), "— មិនកំណត់គម្រោង —");
+  }
+
+  function ensureReportsProject(){
+    var sec = document.getElementById("tab-reports");
+    if (!sec) return;
+    var toolbar = sec.querySelector(".flex.flex-wrap, .grid, form") || sec.firstElementChild;
+    if (toolbar && !document.getElementById("filter-report-project")){
+      var sel = document.createElement("select");
+      sel.id = "filter-report-project";
+      sel.className = "px-3 py-1.5 border rounded-lg text-sm bg-white";
+      sel.innerHTML = '<option value="">ទាំងអស់ (All Projects)</option>';
+      sel.onchange = applyReportFilter;
+      toolbar.appendChild(sel);
+    }
+    fillSelect(document.getElementById("filter-report-project"), "ទាំងអស់ (All Projects)");
+    applyReportFilter();
+  }
+
+  function applyReportFilter(){
+    var sec = document.getElementById("tab-reports");
+    var sel = document.getElementById("filter-report-project");
+    if (!sec || !sel) return;
+    var pid = sel.value || "";
+    var list = getProjList();
+    var pObj = list.find(function(x){ return String(x.id) === String(pid); });
+    var pname = pObj ? projLabel(pObj) : "";
+    var map = {};
+    list.forEach(function(x){ map[x.id] = projLabel(x); });
+
+    sec.querySelectorAll("table").forEach(function(tbl){
+      var hr = tbl.querySelector("thead tr");
+      if (hr && !hr.querySelector("#th-report-project")){
+        var th = document.createElement("th");
+        th.id = "th-report-project";
+        th.className = "p-3 text-left";
+        th.textContent = "គម្រោង (PROJECT)";
+        hr.appendChild(th);
+      }
+      tbl.querySelectorAll("tbody tr").forEach(function(tr){
+        var txt = tr.textContent || "";
+        var td = tr.querySelector("td[data-siob-rproj]");
+        var matchedName = "";
+        if (!td){
+          td = document.createElement("td");
+          td.setAttribute("data-siob-rproj", "1");
+          td.className = "p-3 text-sm text-slate-700";
+          tr.appendChild(td);
+        }
+        if (pid){
+          var show = (txt.indexOf(pname) >= 0) || (txt.indexOf(pid) >= 0);
+          tr.style.display = show ? "" : "none";
+          if (show) td.textContent = pname || "-";
+        } else {
+          tr.style.display = "";
+          if (!td.textContent) td.textContent = "-";
+        }
+      });
+    });
+  }
+
+  // Attach projectId / projectName to Stock In Firestore writes
+  function hookFirestoreAdd(){
+    if (typeof db === "undefined" || !db || !db.collection || db._siobProjHooked) return;
+    var origCollection = db.collection.bind(db);
+    db.collection = function(colName){
+      var colRef = origCollection(colName);
+      if (colName !== "stockIn") return colRef;
+      var origAdd = colRef.add.bind(colRef);
+      colRef.add = function(data){
+        var sel = document.getElementById("stockin-project");
+        var pid = sel ? sel.value : "";
+        if (pid && data && typeof data === "object" && !data.projectId){
+          var pObj = getProjList().find(function(x){ return String(x.id) === String(pid); });
+          data = Object.assign({}, data, {
+            projectId: pid,
+            projectName: pObj ? projLabel(pObj) : ""
+          });
+        }
+        return origAdd(data);
+      };
+      return colRef;
+    };
+    db._siobProjHooked = true;
+  }
+
+  function syncAll(){
+    hookFirestoreAdd();
+    ensureStockInProject();
+    ensureReportsProject();
+  }
+
+  document.addEventListener("DOMContentLoaded", function(){
+    setTimeout(syncAll, 400);
+    setTimeout(syncAll, 1500);
+  });
+  document.addEventListener("click", function(){
+    setTimeout(syncAll, 120);
+  }, true);
+})();
+</script>
+
+
+
+<script id="siob-projects-crud-ui">
+(function(){
+  function getProjectsList(){ return Array.isArray(window.projectsCache) ? window.projectsCache : []; }
+  function escapeHtml(s){ return String(s || "").replace(/[&<>"']/g, function(m){ return ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[m]; }); }
+
+  function findSystemUsersCard(usersSec){
+    var tables = Array.prototype.slice.call(usersSec.querySelectorAll("table"));
+    for (var i = 0; i < tables.length; i++){
+      var t = tables[i];
+      if (t.closest("#siob-proj-crud-card")) continue;
+      var txt = (t.textContent || "");
+      if (txt.indexOf("MACHEANG") >= 0 || txt.indexOf("Admin") >= 0 || txt.indexOf("Staff") >= 0 || (t.querySelector("thead") && t.querySelector("thead").textContent.toUpperCase().indexOf("USERNAME") >= 0)){
+        var el = t.parentElement;
+        while (el && el !== usersSec){
+          if (el.className && (el.className.indexOf("bg-white") >= 0 || el.className.indexOf("rounded") >= 0) && el.querySelectorAll("table").length === 1){
+            return el;
+          }
+          el = el.parentElement;
+        }
+        return t.parentElement || t;
+      }
+    }
+    return null;
+  }
+
+  function ensureLayout(){
+    var usersSec = document.getElementById("tab-users");
+    if (!usersSec) return false;
+
+    var grid = document.getElementById("siob-users-2col-grid");
+    if (!grid){
+      grid = document.createElement("div");
+      grid.id = "siob-users-2col-grid";
+      grid.className = "mt-6 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start";
+
+      var leftCol = document.createElement("div");
+      leftCol.id = "siob-users-left-col";
+      leftCol.className = "xl:col-span-7 min-w-0";
+
+      var rightCol = document.createElement("div");
+      rightCol.id = "siob-users-right-col";
+      rightCol.className = "xl:col-span-5 min-w-0";
+
+      grid.appendChild(leftCol);
+      grid.appendChild(rightCol);
+      usersSec.appendChild(grid);
+    }
+
+    var leftCol = document.getElementById("siob-users-left-col");
+    var rightCol = document.getElementById("siob-users-right-col");
+
+    var usersCard = findSystemUsersCard(usersSec);
+    if (usersCard && leftCol && usersCard.parentElement !== leftCol){
+      leftCol.appendChild(usersCard);
+      usersCard.classList.add("w-full");
+      var scroller = usersCard.querySelector(".overflow-x-auto");
+      if (scroller) scroller.style.overflowX = "auto";
+    }
+
+    var card = document.getElementById("siob-proj-crud-card");
+    if (!card){
+      card = document.createElement("div");
+      card.id = "siob-proj-crud-card";
+      card.className = "bg-white rounded-xl shadow-sm border border-slate-200 p-5";
+      card.innerHTML =
+        '<div class="flex flex-col gap-3 mb-4">' +
+          '<div><h3 class="text-lg font-bold text-slate-800">គ្រប់គ្រងគម្រោង (Projects CRUD)</h3><p class="text-xs text-slate-500">បង្កើត កែប្រែ និងលុបគម្រោងក្នុង Firestore (projects)</p></div>' +
+          '<div class="flex flex-wrap items-center gap-2">' +
+            '<input id="siob-proj-id" type="hidden">' +
+            '<input id="siob-proj-name" type="text" placeholder="ឈ្មោះគម្រោង (Project Name)" class="px-3 py-2 border rounded-lg text-sm flex-1 min-w-[170px]">' +
+            '<button id="siob-proj-save" type="button" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium">រក្សាទុក</button>' +
+            '<button id="siob-proj-cancel" type="button" class="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-sm hidden">បោះបង់</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="overflow-x-auto"><table class="w-full text-sm text-left border-collapse">' +
+          '<thead><tr class="border-b bg-slate-50 text-slate-600"><th class="p-3">ឈ្មោះគម្រោង</th><th class="p-3 w-32 text-center">សកម្មភាព</th></tr></thead>' +
+          '<tbody id="siob-proj-tbody"></tbody>' +
+        '</table></div>';
+      rightCol.appendChild(card);
+
+      document.getElementById("siob-proj-save").onclick = async function(){
+        if (typeof db === "undefined" || !db || !db.collection) return alert("Firestore មិនទាន់ត្រៀម");
+        var idEl = document.getElementById("siob-proj-id");
+        var nameEl = document.getElementById("siob-proj-name");
+        var name = (nameEl.value || "").trim();
+        if (!name) return alert("សូមបញ្ចូលឈ្មោះគម្រោង");
+        try {
+          if (idEl.value){
+            await db.collection("projects").doc(idEl.value).set({ name: name, updatedAt: new Date().toISOString() }, { merge: true });
+          } else {
+            await db.collection("projects").add({ name: name, createdAt: new Date().toISOString() });
+          }
+          idEl.value = "";
+          nameEl.value = "";
+          document.getElementById("siob-proj-cancel").classList.add("hidden");
+          await reloadProjects();
+          alert("រក្សាទុកគម្រោងជោគជ័យ");
+        } catch(e){ alert("បរាជ័យ៖ " + (e.message || e)); }
+      };
+
+      document.getElementById("siob-proj-cancel").onclick = function(){
+        document.getElementById("siob-proj-id").value = "";
+        document.getElementById("siob-proj-name").value = "";
+        this.classList.add("hidden");
+      };
+    } else if (rightCol && card.parentElement !== rightCol){
+      rightCol.appendChild(card);
+    }
+    return true;
+  }
+
+  function renderProjectsTable(){
+    var tbody = document.getElementById("siob-proj-tbody");
+    if (!tbody) return;
+    var list = getProjectsList();
+    if (!list.length){
+      tbody.innerHTML = '<tr><td colspan="2" class="p-4 text-center text-slate-400">មិនទាន់មានគម្រោង</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map(function(p){
+      var label = p.name || p.projectName || p.title || p.id;
+      return '<tr class="border-b hover:bg-slate-50">' +
+        '<td class="p-3 font-medium text-slate-800">' + escapeHtml(label) + '</td>' +
+        '<td class="p-3 text-center whitespace-nowrap space-x-1">' +
+          '<button type="button" data-edit="' + escapeHtml(p.id) + '" class="px-2 py-1 bg-amber-100 text-amber-800 rounded text-xs">កែប្រែ</button>' +
+          '<button type="button" data-del="' + escapeHtml(p.id) + '" class="px-2 py-1 bg-red-100 text-red-700 rounded text-xs">លុប</button>' +
+        '</td></tr>';
+    }).join("");
+
+    tbody.querySelectorAll("[data-edit]").forEach(function(btn){
+      btn.onclick = function(){
+        var id = btn.getAttribute("data-edit");
+        var p = getProjectsList().find(function(x){ return String(x.id) === String(id); });
+        if (!p) return;
+        document.getElementById("siob-proj-id").value = p.id;
+        document.getElementById("siob-proj-name").value = p.name || p.projectName || p.title || "";
+        document.getElementById("siob-proj-cancel").classList.remove("hidden");
+        document.getElementById("siob-proj-name").focus();
+      };
+    });
+
+    tbody.querySelectorAll("[data-del]").forEach(function(btn){
+      btn.onclick = async function(){
+        var id = btn.getAttribute("data-del");
+        if (!confirm("តើចង់លុបគម្រោងនេះមែនទេ?")) return;
+        try {
+          await db.collection("projects").doc(id).delete();
+          await reloadProjects();
+          alert("លុបគម្រោងជោគជ័យ");
+        } catch(e){ alert("លុបបរាជ័យ៖ " + (e.message || e)); }
+      };
+    });
+  }
+
+  async function reloadProjects(){
+    if (typeof db === "undefined" || !db || !db.collection) return;
+    try {
+      var snap = await db.collection("projects").get();
+      window.projectsCache = snap.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
+      if (typeof window.siobSyncProjectDropdowns === "function") window.siobSyncProjectDropdowns();
+      renderProjectsTable();
+    } catch(e){}
+  }
+
+  function boot(){
+    if (!ensureLayout()){ setTimeout(boot, 400); return; }
+    reloadProjects();
+  }
+  document.addEventListener("DOMContentLoaded", function(){ setTimeout(boot, 350); });
+  document.addEventListener("click", function(){ setTimeout(function(){ if (ensureLayout()) renderProjectsTable(); }, 180); }, true);
+})();
+</script>
+
+
+
+
+
+
+
+
+
+<script id="siob-stockout-4col">
+(function(){
+  function applyStockOut4Col(){
+    var wrap = document.getElementById("siob-stockout-proj-wrap");
+    var row = null;
+    if (wrap && wrap.parentElement){
+      row = wrap.parentElement;
+    } else {
+      var sel = document.getElementById("stockout-project");
+      if (sel && sel.parentElement && sel.parentElement.parentElement){
+        row = sel.parentElement.parentElement;
+      }
+    }
+    if (!row) return;
+
+    row.style.display = "grid";
+    row.style.gridTemplateColumns = "repeat(4, minmax(0, 1fr))";
+    row.style.gap = "12px";
+    row.style.alignItems = "end";
+
+    Array.prototype.slice.call(row.children).forEach(function(child){
+      child.style.gridColumn = "auto";
+      child.style.width = "100%";
+      child.style.minWidth = "0";
+    });
+  }
+
+  function boot(){
+    applyStockOut4Col();
+    setTimeout(applyStockOut4Col, 400);
+    setTimeout(applyStockOut4Col, 1200);
+  }
+
+  document.addEventListener("DOMContentLoaded", boot);
+  document.addEventListener("click", function(){ setTimeout(applyStockOut4Col, 180); }, true);
+  window.addEventListener("resize", applyStockOut4Col);
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<script id="siob-stockout-proj-hook">
+(function(){
+var busy = false, timer = null;
+var map = {};
+try { map = JSON.parse(localStorage.getItem("siob_so_voucher_proj_map") || "{}") || {}; } catch(e){ map = {}; }
+
+function saveMap(){
+try { localStorage.setItem("siob_so_voucher_proj_map", JSON.stringify(map)); } catch(e){}
+}
+function getProjList(){ return Array.isArray(window.projectsCache) ? window.projectsCache : []; }
+function projLabel(x){ return (x && (x.name || x.projectName || x.title)) || (x && x.id) || ""; }
+
+function findStockOutSection(){
+var ids = ["tab-stock-out", "tab-stockOut", "stock-out-section", "section-stock-out"];
+for (var i = 0; i < ids.length; i++){
+  var el = document.getElementById(ids[i]);
+  if (el) return el;
+}
+var all = document.querySelectorAll("section, div");
+for (var j = 0; j < all.length; j++){
+  var d = all[j];
+  var t = d.textContent || "";
+  if (t.indexOf("Stock Out Voucher") >= 0 && d.querySelector('input[type="date"]')){
+    var dates = d.querySelectorAll('input[type="date"]');
+    if (dates.length === 1) return d;
+  }
+}
+return null;
+}
+
+function ensureStockOutDropdown(){
+var sec = findStockOutSection();
+if (!sec) return null;
+var sel = document.getElementById("stockout-project");
+if (!sel){
+  var dateInp = sec.querySelector('input[type="date"]');
+  var row = dateInp ? dateInp.closest(".grid, .flex") : null;
+  if (row){
+    var box = document.createElement("div");
+    box.id = "siob-stockout-proj-wrap";
+    box.className = "min-w-[200px]";
+    box.innerHTML =
+      '<label class="block text-sm font-medium text-slate-700 mb-1">គម្រោង (Project)</label>' +
+      '<select id="stockout-project" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">' +
+        '<option value="">— មិនកំណត់គម្រោង —</option>' +
+      '</select>';
+    row.insertBefore(box, row.firstElementChild);
+    sel = document.getElementById("stockout-project");
+  }
+}
+if (sel){
+  var cur = sel.value;
+  var list = getProjList();
+  var html = '<option value="">— មិនកំណត់គម្រោង —</option>';
+  for (var i = 0; i < list.length; i++){
+    var p = list[i];
+    html += '<option value="' + p.id + '">' + projLabel(p) + '</option>';
+  }
+  if (sel.innerHTML !== html){
+    sel.innerHTML = html;
+    if (cur) sel.value = cur;
+  }
+  var row = sel.closest(".grid, .flex");
+  if (row){
+    row.style.display = "grid";
+    row.style.gridTemplateColumns = "repeat(4, minmax(0, 1fr))";
+    row.style.gap = "12px";
+    row.style.alignItems = "end";
+    Array.prototype.slice.call(row.children).forEach(function(ch){
+      ch.style.gridColumn = "auto";
+      ch.style.width = "100%";
+      ch.style.minWidth = "0";
+    });
+  }
+}
+return sel;
+}
+
+function getSelectedProject(){
+var sel = document.getElementById("stockout-project");
+if (!sel || !sel.value) return { id: "", name: "" };
+var opt = sel.options[sel.selectedIndex];
+var txt = opt ? (opt.textContent || "").trim() : "";
+if (!txt || txt.indexOf("មិនកំណត់") >= 0) return { id: "", name: "" };
+return { id: String(sel.value), name: txt };
+}
+
+function lookupProjectFromHistoryTable(vNo){
+if (!vNo) return "";
+var sec = document.getElementById("tab-history") || document.getElementById("history-section");
+var tbl = sec ? sec.querySelector("table") : null;
+if (!tbl) return "";
+var ths = tbl.querySelectorAll("thead th");
+var projIdx = -1;
+for (var i = 0; i < ths.length; i++){
+  if ((ths[i].textContent || "").toUpperCase().indexOf("PROJECT") >= 0){ projIdx = i; break; }
+}
+if (projIdx < 0) return "";
+var rows = tbl.querySelectorAll("tbody tr");
+for (var r = 0; r < rows.length; r++){
+  var tr = rows[r];
+  if ((tr.textContent || "").indexOf(vNo) >= 0 && tr.cells && tr.cells.length > projIdx){
+    var ptxt = (tr.cells[projIdx].textContent || "").trim();
+    if (ptxt && ptxt !== "-" && ptxt !== "—") return ptxt;
+  }
+}
+return "";
+}
+
+function findVoucherBox(){
+var all = Array.prototype.slice.call(document.querySelectorAll("div, section"));
+for (var i = all.length - 1; i >= 0; i--){
+  var el = all[i];
+  if (!el || el.id === "siob-voucher-project-line") continue;
+  var txt = el.textContent || "";
+  if (txt.indexOf("អ្នកចេញប័ណ្ណ") >= 0 && txt.indexOf("Print Voucher") >= 0 && txt.length < 3000){
+    var r = el.getBoundingClientRect();
+    if (r.width > 200 && r.height > 150) return el;
+  }
+}
+return null;
+}
+
+function syncVoucherModalProject(){
+var box = findVoucherBox();
+if (!box) return;
+
+var proj = getSelectedProject();
+var m = (box.textContent || "").match(/VO-[A-Za-z0-9-]+/);
+var vNo = m ? m[0] : "";
+if (vNo && proj.id && proj.name){ map[vNo] = proj; saveMap(); }
+
+var projName = proj.name
+  || (vNo && map[vNo] && map[vNo].name)
+  || lookupProjectFromHistoryTable(vNo)
+  || "-";
+
+// removed duplicate voucher project line
+
+var nodes = Array.prototype.slice.call(box.querySelectorAll("div, p, span, td, th"));
+var issuer = null;
+for (var j = 0; j < nodes.length; j++){
+  var n = nodes[j];
+  var t = (n.textContent || "").trim();
+  if (t.indexOf("អ្នកចេញប័ណ្ណ") >= 0 && t.length < 100 && n.children.length <= 2){
+    issuer = n;
+    break;
+  }
+}
+if (!issuer) return;
+
+var line = document.createElement("div");
+// removed duplicate voucher project line
+line.style.fontSize = "12px";
+line.style.color = "#334155";
+line.style.marginTop = "4px";
+line.style.fontWeight = "500";
+line.textContent = "គម្រោង (Project): " + projName;
+issuer.appendChild(line);
+}
+
+function attachProjectToPayload(data){
+if (!data || typeof data !== "object") return data;
+var proj = getSelectedProject();
+var vNo = (data.voucherNo || data.voucher || data.code || data.voucher_no || "");
+if (!proj.id && vNo && map[vNo]) proj = map[vNo];
+if (vNo && proj.id && proj.name){ map[vNo] = proj; saveMap(); }
+if (proj.id){
+  return Object.assign({}, data, {
+    projectId: data.projectId || proj.id,
+    projectName: data.projectName || proj.name
+  });
+}
+return data;
+}
+
+function hookFirestore(){
+if (typeof db === "undefined" || !db || !db.collection || db._siobSoHistHookedV3) return;
+var origCollection = db.collection.bind(db);
+db.collection = function(colName){
+  var colRef = origCollection(colName);
+  if (colName !== "stockOut" && colName !== "stockIn" && colName !== "history") return colRef;
+
+  var origAdd = colRef.add.bind(colRef);
+  colRef.add = function(data){ return origAdd(attachProjectToPayload(data)); };
+
+  var origDoc = colRef.doc.bind(colRef);
+  colRef.doc = function(id){
+    var docRef = origDoc(id);
+    var origSet = docRef.set.bind(docRef);
+    docRef.set = function(data, opts){ return origSet(attachProjectToPayload(data), opts); };
+    var origUpdate = docRef.update.bind(docRef);
+    docRef.update = function(data){ return origUpdate(attachProjectToPayload(data)); };
+    return docRef;
+  };
+  return colRef;
+};
+
+if (typeof db.runTransaction === "function"){
+  var origTx = db.runTransaction.bind(db);
+  db.runTransaction = function(fn){
+    return origTx(function(tx){
+      var origTxSet = tx.set.bind(tx);
+      tx.set = function(ref, data, opts){
+        var path = (ref && ref.path) || "";
+        if (/^(stockOut|stockIn|history)\//.test(path)){
+          data = attachProjectToPayload(data);
+        }
+        return origTxSet(ref, data, opts);
+      };
+      return fn(tx);
+    });
+  };
+}
+db._siobSoHistHookedV3 = true;
+}
+
+function syncHistoryProjectColumn(){
+var sec = document.getElementById("tab-history") || document.getElementById("history-section");
+var tbl = sec ? sec.querySelector("table") : null;
+if (!tbl) return;
+var ths = tbl.querySelectorAll("thead th");
+var projIdx = -1;
+for (var i = 0; i < ths.length; i++){
+  if ((ths[i].textContent || "").toUpperCase().indexOf("PROJECT") >= 0){ projIdx = i; break; }
+}
+if (projIdx < 0) return;
+
+var rows = tbl.querySelectorAll("tbody tr");
+for (var r = 0; r < rows.length; r++){
+  var tr = rows[r];
+  if (!tr.cells || tr.cells.length <= projIdx) continue;
+  var cell = tr.cells[projIdx];
+  var cur = (cell.textContent || "").trim();
+  if (cur && cur !== "-" && cur !== "—") continue;
+  var m = (tr.textContent || "").match(/VO-[A-Za-z0-9-]+/);
+  if (m && map[m[0]] && map[m[0]].name){
+    if (cell.textContent !== map[m[0]].name) cell.textContent = map[m[0]].name;
+  }
+}
+}
+
+function runSync(){
+if (busy) return;
+busy = true;
+try {
+  hookFirestore();
+  ensureStockOutDropdown();
+  syncVoucherModalProject();
+  syncHistoryProjectColumn();
+} finally {
+  busy = false;
+}
+}
+
+function scheduleSync(){
+clearTimeout(timer);
+timer = setTimeout(runSync, 150);
+}
+
+document.addEventListener("DOMContentLoaded", function(){
+if (typeof db !== "undefined" && db && db.collection && (!window.projectsCache || !window.projectsCache.length)){
+  db.collection("projects").get().then(function(snap){
+    window.projectsCache = snap.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
+    runSync();
+  }).catch(function(){});
+}
+runSync();
+setInterval(runSync, 900);
+});
+window.addEventListener("beforeprint", runSync);
+document.addEventListener("change", function(ev){
+if (ev.target && ev.target.id === "stockout-project") scheduleSync();
+}, true);
+document.addEventListener("click", function(ev){
+if (ev.target && ev.target.closest && ev.target.closest("#siob-voucher-project-line")) return;
+scheduleSync();
+}, true);
+})();
+</script>
+
+<script id="siob-wrap-submit-history">
+(function(){
+var mapKey = "siob_so_voucher_proj_map";
+function readMap(){
+try { return JSON.parse(localStorage.getItem(mapKey) || "{}") || {}; } catch(e){ return {}; }
+}
+function writeMap(m){
+try { localStorage.setItem(mapKey, JSON.stringify(m)); } catch(e){}
+}
+function getSelectedProject(){
+var sel = document.getElementById("stockout-project");
+if (!sel || !sel.value) return { id: "", name: "" };
+var opt = sel.options[sel.selectedIndex];
+var name = opt ? (opt.textContent || "").trim() : "";
+if (!name || name.indexOf("មិនកំណត់") >= 0) return { id: "", name: "" };
+return { id: String(sel.value), name: name };
+}
+
+function installWrappers(){
+if (typeof window.submitStockOut === "function" && !window.submitStockOut._siobWrapped){
+  var origSubmit = window.submitStockOut;
+  window.submitStockOut = async function(){
+    var proj = getSelectedProject();
+    var sec = document.getElementById("tab-stock-out") || document.getElementById("tab-stockOut") || document.body;
+    var m = (sec.textContent || "").match(/VO-[A-Za-z0-9-]+/);
+    var vNo = m ? m[0] : "";
+    if (proj.id && proj.name){
+      var mp = readMap();
+      if (vNo) mp[vNo] = proj;
+      mp._last = Object.assign({ ts: Date.now() }, proj);
+      writeMap(mp);
+    }
+    var res = await origSubmit.apply(this, arguments);
+    if (proj.id && proj.name && typeof db !== "undefined" && db && db.collection){
+      try {
+        var q = db.collection("history").orderBy("timestamp", "desc").limit(15);
+        var snap = await q.get();
+        var batch = db.batch();
+        var changed = 0;
+        snap.forEach(function(doc){
+          var d = doc.data() || {};
+          if (d.type === "stockOut" && !d.projectName){
+            var age = d.timestamp && d.timestamp.toMillis ? (Date.now() - d.timestamp.toMillis()) : 0;
+            if (!d.timestamp || age < 120000){
+              batch.update(doc.ref, { projectId: proj.id, projectName: proj.name });
+              changed++;
+            }
+          }
+        });
+        if (changed > 0) await batch.commit();
+      } catch(e){}
+    }
+    return res;
+  };
+  window.submitStockOut._siobWrapped = true;
+}
+
+if (typeof window.renderHistory === "function" && !window.renderHistory._siobWrapped){
+  var origRender = window.renderHistory;
+  window.renderHistory = function(){
+    var res = origRender.apply(this, arguments);
+    setTimeout(function(){
+      var mp = readMap();
+      var sec = document.getElementById("tab-history") || document.getElementById("history-section");
+      var tbl = sec ? sec.querySelector("table") : null;
+      if (!tbl) return;
+      var ths = tbl.querySelectorAll("thead th");
+      var projIdx = -1;
+      for (var i = 0; i < ths.length; i++){
+        if ((ths[i].textContent || "").toUpperCase().indexOf("PROJECT") >= 0){ projIdx = i; break; }
+      }
+      if (projIdx < 0) return;
+      tbl.querySelectorAll("tbody tr").forEach(function(tr){
+        if (!tr.cells || tr.cells.length <= projIdx) return;
+        var cell = tr.cells[projIdx];
+        var cur = (cell.textContent || "").trim();
+        if (cur && cur !== "-" && cur !== "—") return;
+        var m = (tr.textContent || "").match(/VO-[A-Za-z0-9-]+/);
+        if (m && mp[m[0]] && mp[m[0]].name){
+          cell.textContent = mp[m[0]].name;
+        }
+      });
+    }, 120);
+    return res;
+  };
+  window.renderHistory._siobWrapped = true;
+}
+}
+
+document.addEventListener("DOMContentLoaded", function(){
+installWrappers();
+setInterval(installWrappers, 1000);
+});
+})();
+</script>
+
+<script id="siob-history-direct-fix">
+(function(){
+var mapKey = "siob_so_voucher_proj_map";
+var busy = false, timer = null, obs = null;
+
+function readMap(){
+try { return JSON.parse(localStorage.getItem(mapKey) || "{}") || {}; } catch(e){ return {}; }
+}
+function writeMap(m){
+try { localStorage.setItem(mapKey, JSON.stringify(m)); } catch(e){}
+}
+
+function getSelectedProject(){
+var sel = document.getElementById("stockout-project");
+if (!sel || !sel.value) return null;
+var opt = sel.options[sel.selectedIndex];
+var name = opt ? (opt.textContent || "").trim() : "";
+if (!name || name.indexOf("មិនកំណត់") >= 0) return null;
+return { id: String(sel.value), name: name };
+}
+
+function extractVoucherNo(text){
+var m = (text || "").match(/VO-[A-Za-z0-9-]+/);
+return m ? m[0] : "";
+}
+
+function recordCurrentStockOutVoucher(){
+var proj = getSelectedProject();
+if (!proj) return;
+var sec = document.getElementById("tab-stock-out") || document.getElementById("tab-stockOut") || document.body;
+var vNo = extractVoucherNo(sec.textContent || "");
+var mp = readMap();
+if (vNo) mp[vNo] = proj;
+mp._last = { id: proj.id, name: proj.name, voucherNo: vNo, ts: Date.now() };
+writeMap(mp);
+}
+
+async function backfillRecentHistoryFirestore(){
+var mp = readMap();
+var last = mp._last;
+if (!last || !last.name || (Date.now() - (last.ts || 0)) > 180000) return;
+if (typeof db === "undefined" || !db || !db.collection) return;
+try {
+  var snap = await db.collection("history").limit(25).get();
+  var batch = db.batch();
+  var count = 0;
+  snap.forEach(function(doc){
+    var d = doc.data() || {};
+    var isSO = (d.type === "stockOut") || (d.voucherNo && String(d.voucherNo).indexOf("VO-") === 0);
+    if (isSO && !d.projectName){
+      if (!last.voucherNo || d.voucherNo === last.voucherNo || !d.voucherNo){
+        batch.update(doc.ref, { projectId: last.id, projectName: last.name });
+        count++;
+      }
+    }
+  });
+  if (count > 0) await batch.commit();
+} catch(e){}
+}
+
+function syncHistoryTable(){
+var sec = document.getElementById("tab-history") || document.getElementById("history-section");
+var tbl = sec ? sec.querySelector("table") : null;
+if (!tbl) return;
+var ths = tbl.querySelectorAll("thead th");
+var projIdx = -1;
+for (var i = 0; i < ths.length; i++){
+  if ((ths[i].textContent || "").toUpperCase().indexOf("PROJECT") >= 0){ projIdx = i; break; }
+}
+if (projIdx < 0) return;
+
+var mp = readMap();
+var rows = tbl.querySelectorAll("tbody tr");
+for (var r = 0; r < rows.length; r++){
+  var tr = rows[r];
+  if (!tr.cells || tr.cells.length <= projIdx) continue;
+  var cell = tr.cells[projIdx];
+  var cur = (cell.textContent || "").trim();
+  if (cur && cur !== "-" && cur !== "—") continue;
+  var vNo = extractVoucherNo(tr.textContent || "");
+  if (vNo && mp[vNo] && mp[vNo].name){
+    if (cell.textContent !== mp[vNo].name) cell.textContent = mp[vNo].name;
+  }
+}
+}
+
+function runSync(){
+if (busy) return;
+busy = true;
+if (obs) obs.disconnect();
+try {
+  syncHistoryTable();
+} finally {
+  if (obs && document.body){
+    obs.observe(document.body, { childList: true, subtree: true });
+  }
+  busy = false;
+}
+}
+
+function scheduleSync(){
+clearTimeout(timer);
+timer = setTimeout(runSync, 250);
+}
+
+document.addEventListener("click", function(ev){
+var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+if (btn){
+  var bt = (btn.textContent || "");
+  if (bt.indexOf("រក្សាទុក") >= 0 || bt.indexOf("Voucher") >= 0 || bt.indexOf("Save") >= 0){
+    recordCurrentStockOutVoucher();
+    setTimeout(backfillRecentHistoryFirestore, 1200);
+    setTimeout(backfillRecentHistoryFirestore, 3000);
+    setTimeout(scheduleSync, 1600);
+  }
+}
+var tr = ev.target && ev.target.closest ? ev.target.closest("tr") : null;
+if (tr){
+  var vNo = extractVoucherNo(tr.textContent || "");
+  var proj = getSelectedProject();
+  if (vNo && proj){
+    var mp = readMap();
+    mp[vNo] = proj;
+    writeMap(mp);
+  }
+}
+}, true);
+
+document.addEventListener("DOMContentLoaded", function(){
+obs = new MutationObserver(function(mutations){
+  if (busy) return;
+  for (var i = 0; i < mutations.length; i++){
+    var t = mutations[i].target;
+    if (t && t.closest && (t.closest("#tab-history") || t.closest("#history-section"))){
+      scheduleSync();
+      break;
+    }
+  }
+});
+runSync();
+});
+})();
+</script>
+
+<script id="siob-history-force-project">
+(function(){
+var mapKey = "siob_so_voucher_proj_map";
+function readMap(){
+try { return JSON.parse(localStorage.getItem(mapKey) || "{}") || {}; } catch(e){ return {}; }
+}
+function writeMap(m){
+try { localStorage.setItem(mapKey, JSON.stringify(m)); } catch(e){}
+}
+function getSelectedProject(){
+var sel = document.getElementById("stockout-project");
+if (!sel || !sel.value) return null;
+var opt = sel.options[sel.selectedIndex];
+var name = opt ? (opt.textContent || "").trim() : "";
+if (!name || name.indexOf("មិនកំណត់") >= 0) return null;
+return { id: String(sel.value), name: name };
+}
+function extractVO(txt){
+var m = (txt || "").match(/VO-[A-Za-z0-9-]+/);
+return m ? m[0] : "";
+}
+function makeKey(tr){
+var d = (tr.cells[0] ? tr.cells[0].textContent : "").replace(/\s+/g, " ").trim();
+var cust = (tr.cells[3] ? tr.cells[3].textContent : "").replace(/\s+/g, " ").trim();
+return d + "|" + cust;
+}
+
+function applyHistoryProject(){
+var sec = document.getElementById("tab-history") || document.getElementById("history-section");
+var tbl = sec ? sec.querySelector("table") : document.querySelector("table");
+if (!tbl) return;
+var ths = tbl.querySelectorAll("thead th");
+var projIdx = -1;
+for (var i = 0; i < ths.length; i++){
+  if ((ths[i].textContent || "").toUpperCase().indexOf("PROJECT") >= 0){ projIdx = i; break; }
+}
+if (projIdx < 0) return;
+
+var mp = readMap();
+var byKey = mp._byKey || {};
+var rows = tbl.querySelectorAll("tbody tr");
+
+for (var r = 0; r < rows.length; r++){
+  var tr = rows[r];
+  if (!tr.cells || tr.cells.length <= projIdx) continue;
+  var cell = tr.cells[projIdx];
+  var cur = (cell.textContent || "").trim();
+  var vo = extractVO(tr.textContent || "");
+  var key = makeKey(tr);
+
+  if (cur && cur !== "-" && cur !== "—"){
+    if (vo) mp[vo] = { name: cur };
+    if (key && key !== "|") byKey[key] = cur;
+    continue;
+  }
+
+  var hit = (vo && mp[vo] && mp[vo].name) || (key && byKey[key]) || "";
+  if (hit && cell.textContent !== hit){
+    cell.textContent = hit;
+  }
+}
+mp._byKey = byKey;
+writeMap(mp);
+}
+
+document.addEventListener("click", function(ev){
+var proj = getSelectedProject();
+var tr = ev.target && ev.target.closest ? ev.target.closest("tr") : null;
+var vo = tr ? extractVO(tr.textContent || "") : "";
+if (!vo){
+  var sec = document.getElementById("tab-stock-out") || document.getElementById("tab-stockOut");
+  if (sec) vo = extractVO(sec.textContent || "");
+}
+var mp = readMap();
+if (vo && proj){ mp[vo] = proj; }
+if (tr && proj){
+  var key = makeKey(tr);
+  if (key && key !== "|"){
+    mp._byKey = mp._byKey || {};
+    mp._byKey[key] = proj.name;
+  }
+}
+writeMap(mp);
+setTimeout(applyHistoryProject, 300);
+}, true);
+
+setInterval(applyHistoryProject, 1200);
+})();
+</script>
+
+<script id="siob-proj-dropdown-safe">
+(function(){
+var busy = false;
+function getName(x){
+return (x && (x.name || x.projectName || x.title)) || (x && x.id) || "";
+}
+function mount(){
+var dateInp = document.querySelector('input[type="date"]');
+if (!dateInp) return;
+var container = dateInp.parentElement;
+while (container && container !== document.body){
+  var inputs = container.querySelectorAll('input, select');
+  if (inputs.length >= 2) break;
+  container = container.parentElement;
+}
+if (!container || container === document.body) return;
+
+var sel = document.getElementById("stockout-project");
+if (!sel){
+  var box = document.createElement("div");
+  box.id = "siob-proj-box";
+  box.style.minWidth = "0";
+  box.innerHTML =
+    '<label style="display:block;font-size:13px;font-weight:600;margin-bottom:4px;">គម្រោង (Project)</label>' +
+    '<select id="stockout-project" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font-size:13px;">' +
+      '<option value="">— មិនកំណត់គម្រោង —</option>' +
+    '</select>';
+  container.insertBefore(box, container.firstElementChild);
+  sel = box.querySelector("select");
+}
+
+container.style.display = "grid";
+container.style.gridTemplateColumns = "repeat(4, minmax(0, 1fr))";
+container.style.gap = "12px";
+container.style.alignItems = "end";
+
+var list = Array.isArray(window.projectsCache) ? window.projectsCache : [];
+if (list.length){
+  var cur = sel.value;
+  var opts = '<option value="">— មិនកំណត់គម្រោង —</option>';
+  for (var i = 0; i < list.length; i++){
+    var p = list[i];
+    if (!p || !p.id) continue;
+    opts += '<option value="' + String(p.id) + '">' + getName(p) + '</option>';
+  }
+  if (sel.innerHTML !== opts){
+    sel.innerHTML = opts;
+    if (cur) sel.value = cur;
+  }
+} else if (!busy && typeof db !== "undefined" && db && db.collection){
+  busy = true;
+  db.collection("projects").get().then(function(snap){
+    window.projectsCache = snap.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
+    busy = false;
+    mount();
+  }).catch(function(){ busy = false; });
+}
+}
+setInterval(mount, 1000);
+})();
+</script>
+
+
+
+
+
+<style id="siob-voucher-dedupe-style">
+[data-siob-voucher-dup="1"] { display: none !important; }
+@media print { [data-siob-voucher-dup="1"] { display: none !important; } }
+</style>
+<script id="siob-voucher-clean-once">
+(function(){
+function dedupe(){
+var roots = document.querySelectorAll(".fixed, .modal, [role='dialog']");
+for (var i = 0; i < roots.length; i++){
+  var r = roots[i];
+  var txt = r.textContent || "";
+  if (txt.indexOf("Stock Out Voucher") < 0 && txt.indexOf("ប័ណ្ណស្តុកចេញ") < 0) continue;
+  var els = Array.prototype.slice.call(r.querySelectorAll("div, p, span, td, li, small, strong"));
+  var hits = els.filter(function(el){
+    if (el.closest && el.closest("script, style, select")) return false;
+    var t = (el.textContent || "").replace(/\s+/g, " ").trim();
+    if (!/^គម្រោង\s*\(Project\)\s*:/.test(t)) return false;
+    for (var k = 0; k < el.children.length; k++){
+      if (/គម្រោង\s*\(Project\)\s*:/.test(el.children[k].textContent || "")) return false;
+    }
+    return true;
+  });
+  for (var j = 1; j < hits.length; j++){
+    hits[j].setAttribute("data-siob-voucher-dup", "1");
+    hits[j].remove();
+  }
+}
+}
+dedupe();
+var obs = new MutationObserver(function(){
+obs.disconnect();
+try { dedupe(); } finally {
+  if (document.body) obs.observe(document.body, { childList: true, subtree: true });
+}
+});
+if (document.body) obs.observe(document.body, { childList: true, subtree: true });
+setInterval(dedupe, 400);
+})();
+</script>
+
+<script id="siob-history-exact-fix">
+(function(){
+var KEY = "siob_so_voucher_proj_map";
+function readMap(){
+try { return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch(e){ return {}; }
+}
+function writeMap(m){
+try { localStorage.setItem(KEY, JSON.stringify(m)); } catch(e){}
+}
+function getSelectedProj(){
+var sel = document.getElementById("stockout-project");
+if (!sel || !sel.value) return null;
+var opt = sel.options[sel.selectedIndex];
+var name = opt ? (opt.textContent || "").trim() : "";
+if (!name || name.indexOf("មិនកំណត់") >= 0) return null;
+return { id: String(sel.value), name: name };
+}
+function extractCode(txt){
+var m = (txt || "").match(/(?:VO|WO|SO)-[A-Za-z0-9-]+/);
+return m ? m[0] : "";
+}
+
+async function patchFirestoreHistory(proj, code, startedAt){
+if (!proj || typeof db === "undefined" || !db || !db.collection) return;
+try {
+  var snap = await db.collection("history").limit(30).get();
+  var batch = db.batch();
+  var updates = 0;
+  snap.forEach(function(doc){
+    var d = doc.data() || {};
+    var isSO = (d.type === "stockOut") || (d.voucherNo && /^(VO|WO|SO)-/.test(String(d.voucherNo)));
+    if (!isSO || d.projectName) return;
+    var matchCode = code && d.voucherNo && String(d.voucherNo).indexOf(code) >= 0;
+    var ts = d.timestamp && d.timestamp.toMillis ? d.timestamp.toMillis() : (Number(d.timestamp) || 0);
+    var nearNow = startedAt && ts && Math.abs(ts - startedAt) < 180000;
+    if (matchCode || nearNow || !d.voucherNo){
+      batch.update(doc.ref, { projectId: proj.id, projectName: proj.name });
+      updates++;
+    }
+  });
+  if (updates > 0) await batch.commit();
+} catch(e){}
+}
+
+function applyHistoryCells(){
+var tbl = document.querySelector("table");
+if (!tbl) return;
+var ths = tbl.querySelectorAll("thead th");
+var projCol = -1;
+for (var i = 0; i < ths.length; i++){
+  var h = (ths[i].textContent || "").toUpperCase();
+  if (h.indexOf("PROJECT") >= 0 || h.indexOf("គម្រោង") >= 0){ projCol = i; break; }
+}
+if (projCol < 0) return;
+
+var mp = readMap();
+var rows = tbl.querySelectorAll("tbody tr");
+for (var r = 0; r < rows.length; r++){
+  var tr = rows[r];
+  if (!tr.cells || tr.cells.length <= projCol) continue;
+  var cell = tr.cells[projCol];
+  var cur = (cell.textContent || "").trim();
+  if (cur && cur !== "-" && cur !== "—") continue;
+  var code = extractCode(tr.textContent || "");
+  var proj = (code && mp[code] && mp[code].name) || "";
+  if (proj) cell.textContent = proj;
+}
+}
+
+function hookSubmit(){
+if (typeof window.submitStockOut === "function" && !window.submitStockOut._siobExact){
+  var orig = window.submitStockOut;
+  window.submitStockOut = async function(){
+    var proj = getSelectedProj();
+    var startedAt = Date.now();
+    var res = await orig.apply(this, arguments);
+    var bodyTxt = document.body ? (document.body.innerText || "") : "";
+    var code = extractCode(bodyTxt);
+    if (proj){
+      var mp = readMap();
+      if (code) mp[code] = proj;
+      mp._last = { id: proj.id, name: proj.name, code: code, ts: startedAt };
+      writeMap(mp);
+      setTimeout(function(){ patchFirestoreHistory(proj, code, startedAt); }, 900);
+    }
+    setTimeout(applyHistoryCells, 1500);
+    return res;
+  };
+  window.submitStockOut._siobExact = true;
+}
+}
+
+setInterval(function(){
+hookSubmit();
+applyHistoryCells();
+}, 1200);
+})();
+</script>
+
+<script id="siob-so-save-capture">
+(function(){
+var KEY = "siob_so_voucher_proj_map";
+function readMap(){
+try { return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch(e){ return {}; }
+}
+function writeMap(m){
+try { localStorage.setItem(KEY, JSON.stringify(m)); } catch(e){}
+}
+function getProj(){
+var sel = document.getElementById("stockout-project");
+if (!sel || !sel.value) return null;
+var opt = sel.options[sel.selectedIndex];
+var name = opt ? (opt.textContent || "").trim() : "";
+if (!name || name.indexOf("មិនកំណត់") >= 0) return null;
+return { id: String(sel.value), name: name };
+}
+function findVO(){
+var txt = document.body ? (document.body.innerText || "") : "";
+var m = txt.match(/VO-[A-Za-z0-9-]+/);
+return m ? m[0] : "";
+}
+function saveCapture(proj){
+if (!proj) return;
+var started = Date.now();
+var mp = readMap();
+mp._last = { id: proj.id, name: proj.name, ts: started };
+writeMap(mp);
+
+var tries = 0;
+var timer = setInterval(function(){
+  tries++;
+  var vo = findVO();
+  if (vo){
+    var cur = readMap();
+    cur[vo] = { id: proj.id, name: proj.name, ts: started };
+    cur._last = { id: proj.id, name: proj.name, voucherNo: vo, ts: started };
+    writeMap(cur);
+  }
+  if (tries >= 12) clearInterval(timer);
+}, 500);
+
+setTimeout(function(){
+  if (typeof db === "undefined" || !db || !db.collection) return;
+  db.collection("history").limit(20).get().then(function(snap){
+    var batch = db.batch();
+    var n = 0;
+    snap.forEach(function(doc){
+      var d = doc.data() || {};
+      var isSO = (d.type === "stockOut") || (d.voucherNo && String(d.voucherNo).indexOf("VO-") === 0);
+      if (!isSO || d.projectName) return;
+      var vo = findVO();
+      var ts = d.timestamp && d.timestamp.toMillis ? d.timestamp.toMillis() : (Number(d.timestamp) || 0);
+      if ((vo && d.voucherNo === vo) || (ts && Math.abs(ts - started) < 120000)){
+        batch.update(doc.ref, { projectId: proj.id, projectName: proj.name });
+        n++;
+      }
+    });
+    if (n > 0) return batch.commit();
+  }).catch(function(){});
+}, 1200);
+}
+
+document.addEventListener("click", function(ev){
+var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+if (!btn) return;
+var t = (btn.textContent || "").trim();
+if (t.indexOf("រក្សាទុក") >= 0 || /save|submit|voucher/i.test(t)){
+  var proj = getProj();
+  if (proj) saveCapture(proj);
+}
+}, true);
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+<script id="siob-history-force-sync">
+(function(){
+  var K="siob_so_voucher_proj_map";
+  function getMap(){try{return JSON.parse(localStorage.getItem(K)||"{}")||{};}catch(e){return{};}}
+  function resolveProj(text,mp){
+    var m=String(text||"").replace(/[\r\n]+/g,"").match(/VO-[A-Za-z0-9-]+/);
+    if(m&&mp[m[0]]){var v=mp[m[0]];return (v&&(v.name||v.projectName))||(typeof v==="string"?v:"");}
+    if(mp._last&&(mp._last.name||mp._last.projectName))return mp._last.name||mp._last.projectName;
+    return "";
+  }
+  function run(){
+    var mp=getMap();
+    var tables=document.querySelectorAll("table");
+    for(var t=0;t<tables.length;t++){
+      var tbl=tables[t],ths=tbl.querySelectorAll("thead th");
+      if(!ths.length)continue;
+      var hdr="";for(var i=0;i<ths.length;i++)hdr+=" "+(ths[i].textContent||"");
+      if(hdr.indexOf("VOUCHER")<0&&hdr.indexOf("\u179b\u17c1\u1781\u1794\u17d0\u178e\u17d2\u178e")<0)continue;
+      var projIdx=-1;
+      for(var i=0;i<ths.length;i++){
+        var h=(ths[i].textContent||"").toUpperCase();
+        if(h.indexOf("PROJECT")>=0||h.indexOf("\u1782\u1798\u17d2\u179a\u17c4\u1784")>=0){projIdx=i;break;}
+      }
+      if(projIdx<0)continue;
+      var rows=tbl.querySelectorAll("tbody tr");
+      for(var r=0;r<rows.length;r++){
+        var tr=rows[r];
+        if(tr.textContent.indexOf("Stock In")>=0)continue;
+        var cell=tr.cells[projIdx];
+        if(!cell||cell.querySelector("button,svg,a,input"))continue;
+        var cur=(cell.textContent||"").trim();
+        if(!cur||cur==="-"||cur==="\u2014"){
+          var proj=resolveProj(tr.textContent||"",mp);
+          if(proj)cell.textContent=proj;
+        }
+      }
+    }
+  }
+  setInterval(run,700);
+  try{new MutationObserver(run).observe(document.body,{childList:true,subtree:true});}catch(e){}
+})();
+</script>
+
+<script id="siob-report-proj-sync">(function(){var K="siob_so_voucher_proj_map";function getList(){var out=["Spring Love","\u1782\u1798\u17d2\u179a\u17c4\u1784\u1791\u17b8\u17e1 \u179c\u17b8\u17a1\u17b6"];try{var mp=JSON.parse(localStorage.getItem(K)||"{}")||{};if(mp._last&&(mp._last.name||mp._last.projectName)){var n=mp._last.name||mp._last.projectName;if(out.indexOf(n)<0)out.unshift(n)}Object.keys(mp).forEach(function(k){if(k==="_last")return;var v=mp[k],n=(v&&(v.name||v.projectName))||(typeof v==="string"?v:"");if(n&&out.indexOf(n)<0)out.push(n)})}catch(e){}return out}function tick(){var list=getList(),defP=list[0]||"Spring Love";var sels=document.querySelectorAll("select"),sel=null;for(var i=0;i<sels.length;i++){var t=sels[i].textContent||"";if(t.indexOf("Projects")>=0||t.indexOf("\u1782\u1798\u17d2\u179a\u17c4\u1784")>=0){sel=sels[i];break}}if(sel){var ex=[];for(var o=0;o<sel.options.length;o++)ex.push(sel.options[o].textContent.trim());for(var p=0;p<list.length;p++){if(ex.indexOf(list[p])<0){var opt=document.createElement("option");opt.value=list[p];opt.textContent=list[p];sel.appendChild(opt)}}if(!sel.dataset.siobBound){sel.dataset.siobBound="1";sel.addEventListener("change",function(){var v=sel.value;var tbl=document.querySelector("table");if(!tbl)return;var rows=tbl.querySelectorAll("tbody tr");for(var r=0;r<rows.length;r++){var tr=rows[r];if(!tr.cells||tr.cells.length<11)continue;var cur=(tr.cells[10].textContent||"").trim();var show=!v||v.indexOf("All")>=0||v.indexOf("\u1791\u17b6\u17c6\u1784\u17a2\u179f\u17cb")>=0||cur===v;tr.style.display=show?"":"none"}})}}var tbls=document.querySelectorAll("table");for(var t=0;t<tbls.length;t++){var ths=tbls[t].querySelectorAll("thead th");if(ths.length<11)continue;var h=(ths[10].textContent||"").toUpperCase();if(h.indexOf("PROJECT")<0&&h.indexOf("\u1782\u1798\u17d2\u179a\u17c4\u1784")<0)continue;var rows=tbls[t].querySelectorAll("tbody tr");for(var r=0;r<rows.length;r++){var tr=rows[r];if(!tr.cells||tr.cells.length<11)continue;var c=tr.cells[10];if(c.querySelector("button,svg,a,input"))continue;var cur=(c.textContent||"").trim();if(!cur||cur==="-"||cur==="\u2014")c.textContent=defP}}}setInterval(tick,500);try{new MutationObserver(tick).observe(document.body,{childList:true,subtree:true})}catch(e){}})();</script>
 </body>
 </html>
