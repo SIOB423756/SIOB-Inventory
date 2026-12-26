@@ -5068,5 +5068,80 @@ if (t.indexOf("រក្សាទុក") >= 0 || /save|submit|voucher/i.test(t)
   new MutationObserver(tick).observe(document.body, { childList: true, subtree: true });
 })();
 </script>
+<script id="siob-stockout-proj-save-fix">
+(function(){
+  const KEY = "siob_so_voucher_proj_map";
+  let pendingProj = "";
+
+  function getSelectedProject(){
+    const selects = Array.from(document.querySelectorAll("select"));
+    for (const sel of selects) {
+      const lbl = (sel.closest("div, label, tr")?.innerText || "") + " " + (sel.id || "") + " " + (sel.name || "");
+      if (/project|គម្រោង/i.test(lbl)) {
+        const opt = sel.options[sel.selectedIndex];
+        const val = (opt?.textContent || sel.value || "").trim();
+        if (val && !/^(all|select|ជ្រើស|ទាំងអស់|-|--)$/i.test(val)) return val;
+      }
+    }
+    return "";
+  }
+
+  function loadMap(){
+    try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch(e){ return {}; }
+  }
+  function saveMap(m){
+    try { localStorage.setItem(KEY, JSON.stringify(m)); } catch(e){}
+  }
+
+  document.addEventListener("change", (e) => {
+    const p = getSelectedProject();
+    if (p) pendingProj = p;
+  }, true);
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const t = (btn.innerText || "").toLowerCase();
+    if (t.includes("save") || t.includes("submit") || t.includes("រក្សា") || t.includes("បញ្ជូន") || t.includes("stock out") || t.includes("ស្តុកចេញ")) {
+      const p = getSelectedProject() || pendingProj;
+      if (p) {
+        pendingProj = p;
+        const m = loadMap();
+        m._pending = p;
+        saveMap(m);
+      }
+    }
+  }, true);
+
+  function normV(txt){
+    const hit = (txt || "").match(/\bVO[-_ ]?\d[\d\-]*\b/i);
+    return hit ? hit[0].replace(/[^a-z0-9]/gi, "").toLowerCase() : "";
+  }
+
+  function syncPendingToFirstStockOut(){
+    const m = loadMap();
+    const p = pendingProj || m._pending;
+    if (!p) return;
+    const tr = document.querySelector("table tbody tr");
+    if (!tr) return;
+    const txt = tr.innerText || "";
+    if (!/stock out|ចេញ/i.test(txt)) return;
+    const tds = Array.from(tr.children);
+    const projTd = tds.length >= 2 ? tds[tds.length - 2] : null;
+    if (projTd && (projTd.textContent || "").trim() === "-") {
+      projTd.textContent = p;
+      const v = normV(txt);
+      if (v) {
+        if (!m.byVoucher || typeof m.byVoucher !== "object") m.byVoucher = {};
+        m.byVoucher[v] = p;
+        delete m._pending;
+        saveMap(m);
+      }
+    }
+  }
+
+  setInterval(syncPendingToFirstStockOut, 700);
+})();
+</script>
 </body>
 </html>
