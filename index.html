@@ -4997,72 +4997,75 @@ if (t.indexOf("រក្សាទុក") >= 0 || /save|submit|voucher/i.test(t)
 
 
 
+
 <script id="siob-voucher-proj-fix">
 (function(){
   const KEY = "siob_so_voucher_proj_map";
-  function readMap(){
+  function collectMaps(){
+    const out = {};
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
-      if (raw && typeof raw === "object" && raw.byVoucher && typeof raw.byVoucher === "object") {
-        return raw.byVoucher;
+      if (raw && typeof raw === "object") {
+        const sources = [raw, raw.byVoucher, raw.vouchers, raw.map, raw.data];
+        sources.forEach(src => {
+          if (!src || typeof src !== "object") return;
+          Object.entries(src).forEach(([k, v]) => {
+            if (k === "last") return;
+            const nk = String(k || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+            const val = (typeof v === "string") ? v : (v && (v.project || v.projectName || v.name)) || "";
+            if (nk && val) out[nk] = String(val).trim();
+          });
+        });
       }
-      return (raw && typeof raw === "object") ? raw : {};
-    } catch(e){ return {}; }
+    } catch(e){}
+    return out;
   }
-  function normKey(s){
-    return (s || "").replace(/\s+/g, "").trim().toLowerCase();
+  function findVoucherNorms(txt){
+    const matches = (txt || "").match(/VO[-_ ]?\d[\d\-]*/ig) || [];
+    return matches.map(m => m.replace(/[^a-z0-9]/gi, "").toLowerCase()).filter(Boolean);
   }
-  function findVoucherInText(txt){
-    const m = (txt || "").match(/\b(VO[-_ ]?\d[\d\-]*)\b/i);
-    return m ? m[1].replace(/\s+/g, "") : "";
+  function resolveProject(norms, map){
+    for (const n of norms) {
+      if (map[n]) return map[n];
+      const hit = Object.keys(map).find(k => k.endsWith(n) || n.endsWith(k));
+      if (hit) return map[hit];
+    }
+    return "";
   }
-  function applyToRows(map){
-    const normEntries = Object.entries(map).filter(([k]) => k !== "last");
+  function syncRows(map){
     document.querySelectorAll("table tbody tr").forEach(tr => {
-      const txt = tr.innerText || "";
-      const vRaw = findVoucherInText(txt);
-      const vNorm = normKey(vRaw);
-      let proj = "";
-      if (vRaw && map[vRaw]) proj = map[vRaw];
-      if (!proj && vNorm) {
-        const hit = normEntries.find(([k]) => normKey(k) === vNorm);
-        if (hit) proj = hit[1];
-      }
+      const norms = findVoucherNorms(tr.innerText || "");
+      const proj = resolveProject(norms, map);
       if (!proj) return;
-      const cells = Array.from(tr.children);
-      const projTd = cells.length >= 2 ? cells[cells.length - 2] : null;
+      const tds = Array.from(tr.children);
+      const projTd = tds.length >= 2 ? tds[tds.length - 2] : null;
       if (projTd && (projTd.textContent || "").trim() === "-") {
         projTd.textContent = proj;
       }
     });
   }
-  function applyToModal(map){
-    const modal = document.querySelector(".modal.show, [role='dialog'], .fixed.inset-0");
+  function syncModal(map){
+    const modal = Array.from(document.querySelectorAll("div, section")).find(el =>
+      /ប័ណ្ណស្តុកចេញ|Stock Out Voucher/i.test(el.innerText || "") && el.offsetHeight > 180
+    );
     if (!modal) return;
-    const vRaw = findVoucherInText(modal.innerText || "");
-    if (!vRaw) return;
-    const normEntries = Object.entries(map).filter(([k]) => k !== "last");
-    const vNorm = normKey(vRaw);
-    let proj = map[vRaw] || "";
-    if (!proj && vNorm) {
-      const hit = normEntries.find(([k]) => normKey(k) === vNorm);
-      if (hit) proj = hit[1];
-    }
+    const norms = findVoucherNorms(modal.innerText || "");
+    const proj = resolveProject(norms, map);
     if (!proj) return;
-    modal.querySelectorAll("span, div, p, td").forEach(el => {
+    modal.querySelectorAll("span, div, p, strong, td").forEach(el => {
       if (el.children.length === 0 && (el.textContent || "").trim() === "-") {
-        const ctx = (el.parentElement ? el.parentElement.innerText : "") || "";
-        if (/គម្រោង|project/i.test(ctx)) el.textContent = proj;
+        const parentTxt = (el.parentElement && el.parentElement.innerText) || "";
+        if (/គម្រោង|project/i.test(parentTxt)) el.textContent = proj;
       }
     });
   }
-  function run(){
-    const map = readMap();
-    applyToRows(map);
-    applyToModal(map);
+  function tick(){
+    const map = collectMaps();
+    syncRows(map);
+    syncModal(map);
   }
-  setInterval(run, 600);
-  new MutationObserver(run).observe(document.body, { childList: true, subtree: true });
+  setInterval(tick, 500);
+  new MutationObserver(tick).observe(document.body, { childList: true, subtree: true });
 })();
 </script>
 </body>
