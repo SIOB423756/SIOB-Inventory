@@ -5143,5 +5143,64 @@ if (t.indexOf("រក្សាទុក") >= 0 || /save|submit|voucher/i.test(t)
   setInterval(syncPendingToFirstStockOut, 700);
 })();
 </script>
+<script id="siob-voucher-modal-sync">
+(function(){
+  const KEY = "siob_so_voucher_proj_map";
+  function normV(txt){
+    const m = (txt || "").match(/VO[-_ ]?\d[\d\-]*/i);
+    return m ? m[0].replace(/[^a-z0-9]/gi, "").toLowerCase() : "";
+  }
+  function getRowProjectMap(){
+    const map = {};
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
+      if (raw && typeof raw === "object") {
+        const srcs = [raw, raw.byVoucher, raw.vouchers, raw.map];
+        srcs.forEach(s => {
+          if (!s || typeof s !== "object") return;
+          Object.entries(s).forEach(([k, v]) => {
+            if (k === "last" || k === "_pending") return;
+            const nk = String(k).replace(/[^a-z0-9]/gi, "").toLowerCase();
+            const val = (typeof v === "string") ? v : (v && (v.project || v.projectName || v.name)) || "";
+            if (nk && val && !/^-+$/.test(val.trim())) map[nk] = val.trim();
+          });
+        });
+      }
+    } catch(e){}
+
+    document.querySelectorAll("table tbody tr").forEach(tr => {
+      const v = normV(tr.innerText || "");
+      if (!v) return;
+      const tds = Array.from(tr.children);
+      const projTd = tds.length >= 2 ? tds[tds.length - 2] : null;
+      const proj = (projTd?.textContent || "").trim();
+      if (proj && proj !== "-") map[v] = proj;
+    });
+    return map;
+  }
+
+  function syncModal(){
+    const modal = Array.from(document.querySelectorAll("div, section")).find(el =>
+      /ប័ណ្ណស្តុកចេញ|Stock Out Voucher/i.test(el.innerText || "") && el.offsetHeight > 180
+    );
+    if (!modal) return;
+    const v = normV(modal.innerText || "");
+    if (!v) return;
+    const map = getRowProjectMap();
+    const proj = map[v] || Object.entries(map).find(([k]) => k.endsWith(v) || v.endsWith(k))?.[1];
+    if (!proj) return;
+
+    modal.querySelectorAll("span, div, p, strong, td").forEach(el => {
+      if (el.children.length === 0 && (el.textContent || "").trim() === "-") {
+        const ctx = (el.parentElement?.innerText || "");
+        if (/គម្រោង|project/i.test(ctx)) el.textContent = proj;
+      }
+    });
+  }
+
+  setInterval(syncModal, 400);
+  new MutationObserver(syncModal).observe(document.body, { childList: true, subtree: true });
+})();
+</script>
 </body>
 </html>
