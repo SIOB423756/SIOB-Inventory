@@ -5455,6 +5455,64 @@ if (t.indexOf("រក្សាទុក") >= 0 || /save|submit|voucher/i.test(t)
 })();
 </script>
 
+<!-- SIOB_MODAL_PROJ_FILL -->
+<script>
+(function () {
+let cache = null, busy = false, timer = null;
+function getMap() {
+if (cache) return Promise.resolve(cache);
+return fetch("/api/voucher-projects")
+  .then(r => r.json())
+  .then(d => { cache = (d && d.map) || {}; return cache; })
+  .catch(() => ({}));
+}
+async function fillModalProject() {
+if (busy) return;
+busy = true;
+obs.disconnect();
+try {
+  const map = await getMap();
+  if (!Object.keys(map).length) return;
+  const modals = [...document.querySelectorAll("div")].filter(
+    el => el.innerText && el.innerText.includes("Stock Out Voucher") && el.offsetHeight > 200
+  );
+  for (const modal of modals) {
+    const m = (modal.innerText || "").match(/VCH-\d{8}-\d{4}|SI-\d{4}-\d{3}/);
+    const proj = m && map[m[0]];
+    if (!proj) continue;
+    const labelEl = [...modal.querySelectorAll("*")].find(
+      el => el.children.length === 0 && /គម្រោង\s*\(Project\)/.test(el.textContent)
+    );
+    if (!labelEl) continue;
+    const parent = labelEl.parentElement;
+    if (!parent) continue;
+    let valEl = parent.querySelector("[data-siob-proj-val]");
+    if (!valEl) {
+      valEl = document.createElement("span");
+      valEl.setAttribute("data-siob-proj-val", "1");
+      valEl.style.fontWeight = "600";
+      valEl.style.marginLeft = "4px";
+      labelEl.insertAdjacentElement("afterend", valEl);
+    }
+    if (valEl.textContent !== proj) valEl.textContent = proj;
+  }
+} finally {
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+  busy = false;
+}
+}
+const obs = new MutationObserver(() => {
+clearTimeout(timer);
+timer = setTimeout(fillModalProject, 200);
+});
+document.addEventListener("DOMContentLoaded", () => {
+obs.observe(document.documentElement, { childList: true, subtree: true });
+fillModalProject();
+});
+window.addEventListener("beforeprint", fillModalProject);
+})();
+</script>
+<!-- /SIOB_MODAL_PROJ_FILL -->
 </body>
 </html>
 
