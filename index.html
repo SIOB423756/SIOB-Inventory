@@ -5455,65 +5455,33 @@ if (t.indexOf("រក្សាទុក") >= 0 || /save|submit|voucher/i.test(t)
 })();
 </script>
 
-<!-- SIOB_MODAL_PROJ_FILL -->
+
+
+
+\n\n\n\n\n\n\n<!-- SIOB_MODAL_EXACT_MAP -->
+<style>
+.siob-proj-line{display:inline-flex!important;align-items:center!important;gap:6px!important;white-space:nowrap!important;flex-wrap:nowrap!important}
+.siob-proj-line [data-siob-exact-proj]{font-weight:700!important;font-size:12px!important;white-space:nowrap!important}
+@media print{.siob-proj-line{font-size:11px!important}}
+</style>
 <script>
-(function () {
-let cache = null, busy = false, timer = null;
-function getMap() {
-if (cache) return Promise.resolve(cache);
-return fetch("/api/voucher-projects")
-  .then(r => r.json())
-  .then(d => { cache = (d && d.map) || {}; return cache; })
-  .catch(() => ({}));
-}
-async function fillModalProject() {
-if (busy) return;
-busy = true;
-obs.disconnect();
-try {
-  const map = await getMap();
-  if (!Object.keys(map).length) return;
-  const modals = [...document.querySelectorAll("div")].filter(
-    el => el.innerText && el.innerText.includes("Stock Out Voucher") && el.offsetHeight > 200
-  );
-  for (const modal of modals) {
-    const m = (modal.innerText || "").match(/VCH-\d{8}-\d{4}|SI-\d{4}-\d{3}/);
-    const proj = m && map[m[0]];
-    if (!proj) continue;
-    const labelEl = [...modal.querySelectorAll("*")].find(
-      el => el.children.length === 0 && /គម្រោង\s*\(Project\)/.test(el.textContent)
-    );
-    if (!labelEl) continue;
-    const parent = labelEl.parentElement;
-    if (!parent) continue;
-    let valEl = parent.querySelector("[data-siob-proj-val]");
-    if (!valEl) {
-      valEl = document.createElement("span");
-      valEl.setAttribute("data-siob-proj-val", "1");
-      valEl.style.fontWeight = "600";
-      valEl.style.marginLeft = "4px";
-      labelEl.insertAdjacentElement("afterend", valEl);
-    }
-    if (valEl.textContent !== proj) valEl.textContent = proj;
-  }
-} finally {
-  obs.observe(document.documentElement, { childList: true, subtree: true });
-  busy = false;
-}
-}
-const obs = new MutationObserver(() => {
-clearTimeout(timer);
-timer = setTimeout(fillModalProject, 200);
-});
-document.addEventListener("DOMContentLoaded", () => {
-obs.observe(document.documentElement, { childList: true, subtree: true });
-fillModalProject();
-});
-window.addEventListener("beforeprint", fillModalProject);
+(function(){
+var MAP={"VCH-20261228-1521":"\u1782\u1798\u17d2\u179a\u17c4\u1784\u179c\u17b8\u17a1\u17b6 \u17a2\u17b6\u1798\u17c9\u17bc\u1793\u17b8\u1780\u17b6","VCH-20261228-9501":"\u1782\u1798\u17d2\u179a\u17c4\u1784\u179c\u17b8\u17a1\u17b6 \u178a\u17b6\u1798\u17bd\u179a"};
+var busy=false;
+function isVisible(el){var r=el.getBoundingClientRect();return r.width>200&&r.height>200&&getComputedStyle(el).display!=="none"&&getComputedStyle(el).visibility!=="hidden";}
+function findModal(){var divs=Array.from(document.querySelectorAll("div"));return divs.filter(function(el){if(!isVisible(el))return false;var t=el.innerText||"";return(t.indexOf("Voucher")!==-1||t.indexOf("\u1794\u17d0\u178e\u17d2\u178e")!==-1)&&el.querySelectorAll("button").length>=2;}).sort(function(a,b){return(a.innerText||"").length-(b.innerText||"").length;})[0];}
+function extractCode(t){var m=(t||"").match(/VCH-\d{8}-\d{4}|SI-\d{4}-\d{3}|[A-Z]{2,6}-[A-Za-z0-9-]+/);return m?m[0]:"";}
+function lookupFromHistory(code,modal){var rows=Array.from(document.querySelectorAll("tr"));for(var i=0;i<rows.length;i++){var r=rows[i];if(modal&&modal.contains(r))continue;var txt=(r.innerText||"");if(!code||txt.indexOf(code)===-1)continue;var cells=Array.from(r.querySelectorAll("td"));for(var j=cells.length-2;j>=0;j--){var c=(cells[j].innerText||"").trim();if(!c||c==="-"||/^(VCH-|SI-|\d|[\u1780-\u179f]{1,3}\s*\()/.test(c))continue;if(/[\u1780-\u17ffA-Za-z]/.test(c)&&c.length>=3)return c;}}return "";}
+function findProjTarget(modal){var els=Array.from(modal.querySelectorAll("div,p,li,td"));return els.filter(function(el){var txt=(el.textContent||"").replace(/\s+/g," ").trim();if(txt.indexOf("Note:")!==-1||txt.indexOf("\u1780\u17c6\u178e\u178f\u17cb\u1785\u17c6\u178e\u17b6\u17c6")!==-1)return false;return txt.indexOf("\u1782\u1798\u17d2\u179a\u17c4\u1784 (Project):")!==-1&&txt.length<180;}).sort(function(a,b){return(a.textContent||"").length-(b.textContent||"").length;})[0];}
+function applyProj(){if(busy)return;busy=true;try{var modal=findModal();if(!modal)return;var code=extractCode(modal.innerText||"");var proj=(code&&MAP[code])||lookupFromHistory(code,modal);if(!proj)return;var target=findProjTarget(modal);if(!target)return;var key=code||"AUTO";var locked=target.querySelector(".siob-proj-line [data-siob-exact-proj=\""+key+"\"]");if(locked&&locked.textContent===proj&&target.childNodes.length===1)return;var wrap=document.createElement("span");wrap.className="siob-proj-line";wrap.innerHTML="<span>\u1782\u1798\u17d2\u179a\u17c4\u1784 (Project):</span><span data-siob-exact-proj=\""+key+"\">"+proj+"</span>";target.replaceChildren(wrap);}finally{busy=false;}}
+function loop(){applyProj();requestAnimationFrame(loop);}
+setInterval(applyProj,120);
+document.addEventListener("DOMContentLoaded",function(){applyProj();requestAnimationFrame(loop);});
+document.addEventListener("click",function(){setTimeout(applyProj,30);setTimeout(applyProj,150);setTimeout(applyProj,400);});
+window.addEventListener("beforeprint",applyProj);
 })();
 </script>
-<!-- /SIOB_MODAL_PROJ_FILL -->
-</body>
+<!-- /SIOB_MODAL_EXACT_MAP -->\n</body>
 </html>
 
 <!-- SIOB_VOUCHER_MODAL_ONCE -->
